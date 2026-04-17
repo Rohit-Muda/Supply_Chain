@@ -1,15 +1,8 @@
 import mongoose from 'mongoose';
 
 const hubSchema = new mongoose.Schema({
-  hubId: {
-    type: String,
-    required: true,
-    unique: true
-  },
-  name: {
-    type: String,
-    required: true
-  },
+  hubId: { type: String, required: true, unique: true },
+  name: { type: String, required: true },
   location: {
     lat: { type: Number, required: true },
     lng: { type: Number, required: true }
@@ -19,25 +12,14 @@ const hubSchema = new mongoose.Schema({
     enum: ['port', 'airport', 'warehouse', 'customs'],
     default: 'port'
   },
-  congestionLevel: {
-    type: Number,
-    min: 0,
-    max: 100,
-    default: 20
-  },
-  isDisrupted: {
-    type: Boolean,
-    default: false
-  },
-  alternateRoutes: [
-    {
-      name: String,
-      extraTimeMins: Number,
-      extraCostUSD: Number,
-      reliabilityScore: Number
-    }
-  ]
+  congestionLevel: { type: Number, min: 0, max: 100, default: 20 },
+  isDisrupted: { type: Boolean, default: false },
+  alternateRoutes: [{
+    name: String,
+    extraTimeMins: Number,
+    extraCostUSD: Number,
+    reliabilityScore: Number
+  }]
 }, { timestamps: true });
 
-const Hub= mongoose.model('Hub', hubSchema);
-export default Hub;
+export default mongoose.model('Hub', hubSchema);

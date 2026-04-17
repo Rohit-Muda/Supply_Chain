@@ -1,9 +1,8 @@
 import express from 'express';
-import Shipment from '../models/Shipments.js';
+import Shipment from '../models/Shipment.js';
 
 const router = express.Router();
 
-// GET all shipments
 router.get('/', async (req, res) => {
   try {
     const shipments = await Shipment.find();
@@ -13,18 +12,16 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET single shipment by ID
 router.get('/:shipmentId', async (req, res) => {
   try {
     const shipment = await Shipment.findOne({ shipmentId: req.params.shipmentId });
-    if (!shipment) return res.status(404).json({ message: 'Shipment not found' });
+    if (!shipment) return res.status(404).json({ message: 'Not found' });
     res.json(shipment);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
 
-// PATCH update shipment status and risk score
 router.patch('/:shipmentId', async (req, res) => {
   try {
     const updated = await Shipment.findOneAndUpdate(
@@ -32,7 +29,7 @@ router.patch('/:shipmentId', async (req, res) => {
       { $set: req.body },
       { new: true }
     );
-    if (!updated) return res.status(404).json({ message: 'Shipment not found' });
+    if (!updated) return res.status(404).json({ message: 'Not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ message: error.message });

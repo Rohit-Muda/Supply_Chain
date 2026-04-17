@@ -1,11 +1,11 @@
 import express from 'express';
 import Hub from '../models/Hub.js';
-import Shipment from '../models/Shipments.js';
-import io from '../server.js';
+import Shipment from '../models/Shipment.js';
+import { getIO } from '../socket.js';
+import { processDisruption } from '../services/disruptionEngine.js';
 
 const router = express.Router();
 
-// GET all hubs
 router.get('/', async (req, res) => {
   try {
     const hubs = await Hub.find();
@@ -15,7 +15,6 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET reroute options for a specific hub
 router.get('/:hubId/reroute', async (req, res) => {
   try {
     const hub = await Hub.findOne({ hubId: req.params.hubId });
@@ -25,15 +24,14 @@ router.get('/:hubId/reroute', async (req, res) => {
       ...route.toObject(),
       score: Math.round((route.reliabilityScore * 0.6) - (route.extraTimeMins * 0.04))
     }));
-
     scored.sort((a, b) => b.score - a.score);
+
     res.json({ hub: hub.name, recommendations: scored });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
 
-// PATCH update hub congestion (used by simulator later)
 router.patch('/:hubId', async (req, res) => {
   try {
     const updated = await Hub.findOneAndUpdate(
@@ -41,7 +39,7 @@ router.patch('/:hubId', async (req, res) => {
       { $set: req.body },
       { new: true }
     );
-    if (!updated) return res.status(404).json({ message: 'Hub not found' });
+    if (!updated) return res.status(404).json({ message: 'Not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -50,30 +48,40 @@ router.patch('/:hubId', async (req, res) => {
 
 router.post('/:hubId/simulate-disruption', async (req, res) => {
   try {
-    const hub = await Hub.findOne({ hubId: req.params.hubId });
+    const hub = await Hub.findOneAndUpdate(
+      { hubId: req.params.hubId },
+      { $set: { congestionLevel: 92, isDisrupted: true } },
+      { new: true }
+    );
     if (!hub) return res.status(404).json({ message: 'Hub not found' });
 
-    await Hub.findOneAndUpdate(
-      { hubId: req.params.hubId },
-      { $set: { congestionLevel: 92, isDisrupted: true } }
-    );
-
-    const affectedShipments = await Shipment.find({ transitHubs: hub.name });
-
-    io.emit('disruption-alert', {
+    getIO().emit('hub-update', {
       hubId: hub.hubId,
-      hubName: hub.name,
+      name: hub.name,
       congestionLevel: 92,
-      affectedShipments: affectedShipments.map(s => ({
-        shipmentId: s.shipmentId,
-        origin: s.origin,
-        destination: s.destination,
-        carrier: s.carrier
-      })),
-      timestamp: new Date().toISOString()
+      isDisrupted: true
     });
 
-    res.json({ message: `Disruption simulated for ${hub.name}`, affected: affectedShipments.length });
+    const log = await processDisruption(hub);
+
+    res.json({
+      message: `Disruption simulated for ${hub.name}`,
+      affected: log.totalAffected,
+      rippleScore: log.affectedShipments[0]?.riskScore || 0,
+      logId: log._id
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.get('/logs/recent', async (req, res) => {
+  try {
+    const { default: DisruptionLog } = await import('../models/DisruptionLog.js');
+    const logs = await DisruptionLog.find()
+      .sort({ createdAt: -1 })
+      .limit(20);
+    res.json(logs);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
