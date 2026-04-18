@@ -5,6 +5,7 @@ import Navbar from './components/Navbar';
 import ShipmentMap from './components/ShipmentMap';
 import Sidebar from './components/Sidebar';
 import AlertPanel from './components/AlertPanel';
+import Timeline from './components/Timeline';
 import './index.css';
 
 const socket = io('http://localhost:5000');
@@ -15,16 +16,20 @@ export default function App() {
   const [hubs, setHubs] = useState([]);
   const [activeAlert, setActiveAlert] = useState(null);
   const [connected, setConnected] = useState(false);
+  const [disruptionLogs, setDisruptionLogs] = useState([]);
 
+  // Initial data fetch
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [s, h] = await Promise.all([
+        const [s, h, logs] = await Promise.all([
           axios.get(`${API}/shipments`),
-          axios.get(`${API}/hubs`)
+          axios.get(`${API}/hubs`),
+          axios.get(`${API}/hubs/logs/recent`)
         ]);
         setShipments(s.data);
         setHubs(h.data);
+        setDisruptionLogs(logs.data);
       } catch (err) {
         console.error('Fetch error:', err.message);
       }
@@ -32,24 +37,33 @@ export default function App() {
     fetchData();
   }, []);
 
+  // Socket listeners
   useEffect(() => {
     socket.on('connect', () => setConnected(true));
     socket.on('disconnect', () => setConnected(false));
 
     socket.on('shipment-update', (data) => {
-      setShipments(prev => prev.map(s =>
-        s.shipmentId === data.shipmentId ? { ...s, ...data } : s
-      ));
+      setShipments(prev =>
+        prev.map(s => s.shipmentId === data.shipmentId ? { ...s, ...data } : s)
+      );
     });
 
     socket.on('hub-update', (data) => {
-      setHubs(prev => prev.map(h =>
-        h.hubId === data.hubId ? { ...h, ...data } : h
-      ));
+      setHubs(prev =>
+        prev.map(h => h.hubId === data.hubId ? { ...h, ...data } : h)
+      );
     });
 
     socket.on('disruption-alert', (data) => {
       setActiveAlert(data);
+      setDisruptionLogs(prev => [{
+        hubId: data.hubId,
+        hubName: data.hubName,
+        congestionLevel: data.congestionLevel,
+        totalAffected: data.totalAffected,
+        aiMessage: data.aiMessage,
+        createdAt: data.timestamp
+      }, ...prev].slice(0, 20));
     });
 
     return () => {
@@ -81,7 +95,10 @@ export default function App() {
     <div className="app">
       <Navbar stats={stats} connected={connected} onSimulate={handleSimulate} />
       <div className="main-layout">
-        <ShipmentMap shipments={shipments} hubs={hubs} />
+        <div className="map-and-timeline">
+          <ShipmentMap shipments={shipments} hubs={hubs} />
+          <Timeline logs={disruptionLogs} />
+        </div>
         <Sidebar shipments={shipments} />
       </div>
       {activeAlert && (

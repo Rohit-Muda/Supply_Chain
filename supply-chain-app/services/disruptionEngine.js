@@ -2,6 +2,7 @@ import Shipment from '../models/Shipment.js';
 import Hub from '../models/Hub.js';
 import DisruptionLog from '../models/DisruptionLog.js';
 import { getIO } from '../socket.js';
+import { generateDisruptionAlert } from './geminiService.js';
 
 const getWeatherRisk = (hub) => {
   const seed = (hub.location.lat + hub.location.lng) % 10;
@@ -25,11 +26,9 @@ const getHistoricalDelayRate = (hub) => {
 export const calculateRippleScore = (congestionLevel, hub) => {
   const weatherRisk = getWeatherRisk(hub);
   const historicalDelayRate = getHistoricalDelayRate(hub);
-
   const score = (congestionLevel * 0.5) +
                 (weatherRisk * 0.3) +
                 (historicalDelayRate * 0.2);
-
   return Math.min(100, Math.round(score));
 };
 
@@ -39,11 +38,8 @@ export const findAffectedShipments = async (hubName) => {
 
 export const processDisruption = async (hub) => {
   const io = getIO();
-
   const rippleScore = calculateRippleScore(hub.congestionLevel, hub);
-
   const rawShipments = await findAffectedShipments(hub.name);
-
   const updatedShipments = [];
 
   for (const shipment of rawShipments) {
@@ -67,15 +63,25 @@ export const processDisruption = async (hub) => {
     });
   }
 
+  // Call Gemini — await before saving or emitting
+  const aiMessage = await generateDisruptionAlert(
+    hub.name,
+    hub.congestionLevel,
+    updatedShipments,
+    rippleScore
+  );
+
+  // Save log with aiMessage already filled
   const log = await DisruptionLog.create({
     hubId: hub.hubId,
     hubName: hub.name,
     congestionLevel: hub.congestionLevel,
     affectedShipments: updatedShipments,
     totalAffected: updatedShipments.length,
-    aiMessage: ''
+    aiMessage
   });
 
+  // Emit with aiMessage included in payload
   const alertPayload = {
     logId: log._id.toString(),
     hubId: hub.hubId,
@@ -84,12 +90,12 @@ export const processDisruption = async (hub) => {
     rippleScore,
     affectedShipments: updatedShipments,
     totalAffected: updatedShipments.length,
+    aiMessage,
     timestamp: log.createdAt.toISOString()
   };
 
   io.emit('disruption-alert', alertPayload);
-
-  console.log(`ENGINE: ${hub.name} — score ${rippleScore} — ${updatedShipments.length} shipments affected`);
+  console.log(`ENGINE: ${hub.name} — score ${rippleScore} — ${updatedShipments.length} affected`);
 
   return log;
 };
@@ -118,7 +124,6 @@ export const detectAnomalies = async () => {
         { hubId: hub.hubId },
         { $set: { isDisrupted: false } }
       );
-
       getIO().emit('hub-update', {
         hubId: hub.hubId,
         name: hub.name,
@@ -126,15 +131,13 @@ export const detectAnomalies = async () => {
         isDisrupted: false
       });
     }
-
   } catch (error) {
     console.error('Anomaly detection error:', error.message);
   }
 };
 
-export const startDisruptionEngine = (io) => {
+export const startDisruptionEngine = () => {
   console.log('Disruption Engine started');
-
   setInterval(async () => {
     await detectAnomalies();
   }, 30000);
